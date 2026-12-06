@@ -8,7 +8,7 @@
 - TIP 展示：[SHOWCASE-TIP.md](SHOWCASE-TIP.md)（P13731：3 个 TIP + 3 个 NOTE、表格、代码）
 - CAUTION 展示：[SHOWCASE-CAUTION.md](SHOWCASE-CAUTION.md)（P3026：CAUTION）
 - 转换脚本：[scripts/convert.py](scripts/convert.py)
-- 定时任务：[.github/workflows/sync.yml](.github/workflows/sync.yml)，每天 UTC 03:17，也支持手动触发
+- 定时任务：[.github/workflows/sync.yml](.github/workflows/sync.yml)，每天北京时间 06:00（UTC 22:00）自动运行，也支持手动触发
 
 ## 目录结构
 
