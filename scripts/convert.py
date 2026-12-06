@@ -6,9 +6,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 
-VERSION = "2"
+VERSION = "3"
 
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 DIRECTIVE_OPEN = re.compile(
@@ -54,7 +55,18 @@ def table_block(lines, start):
     end = start
     while end < len(lines) and lines[end].strip() and "|" in lines[end]:
         end += 1
+    return end
 
+
+def has_merge_marker(lines, start, end):
+    return any(
+        cell == "^"
+        for line in lines[start:end]
+        for cell in split_row(line)
+    )
+
+
+def normalize_table(lines, start, end):
     rows = [split_row(l) for l in lines[start:end]]
     width = max(len(r) for r in rows)
     rows = [r + [""] * (width - len(r)) for r in rows]
@@ -70,7 +82,7 @@ def table_block(lines, start):
                 row[k] = prev[k]
         prev = list(row)
 
-    return end, ["| " + " | ".join(r) + " |" for r in rows]
+    return ["| " + " | ".join(r) + " |" for r in rows]
 
 
 def fix(text):
@@ -98,19 +110,31 @@ def fix(text):
             i += 1
             continue
 
-        # 洛谷表格：::cute-table{tuack} 或普通表格，^ 表示合并到上一行
+        # 洛谷表格：::cute-table{tuack}；只有出现 ^ 合并标记时才重写
         if line.strip().startswith("::cute-table"):
             i += 1
             while i < len(lines) and lines[i].strip() == "":
                 i += 1
-            if i < len(lines) and lines[i].lstrip().startswith("|"):
-                i, table = table_block(lines, i)
-                out.extend(table)
+            if i < len(lines) and is_table_start(lines, i):
+                end = table_block(lines, i)
+                if has_merge_marker(lines, i, end):
+                    out.extend(normalize_table(lines, i, end))
+                else:
+                    out.extend(lines[i:end])
+                i = end
             continue
 
         if is_table_start(lines, i):
-            i, table = table_block(lines, i)
-            out.extend(table)
+            end = table_block(lines, i)
+            if has_merge_marker(lines, i, end):
+                out.extend(normalize_table(lines, i, end))
+            else:
+                out.extend(lines[i:end])
+            i = end
+            continue
+
+        if re.match(r"^\s*:{2,}anti-ai", line):
+            i += 1
             continue
 
         mo = DIRECTIVE_OPEN.match(line)
@@ -129,7 +153,7 @@ def fix(text):
             i += 1
             continue
 
-        out.append(re.sub(r"::anti-ai\[([^\]]*)\]", r"\1", line))
+        out.append(re.sub(r"::anti-ai\[[^\]]*\]", "", line))
         i += 1
 
     return "\n".join(out)
@@ -191,12 +215,16 @@ def main():
                 print("source unchanged, skip")
                 return 0
 
+    if os.path.isdir(out):
+        shutil.rmtree(out)
+
     count = 0
     with gzip.open(src, "rt", encoding="utf-8") as f:
         for line in f:
             d = json.loads(line)
-            num = re.sub(r"\D", "", d["pid"]) or "0"
-            dest = os.path.join(out, d["type"], num)
+            num = int(re.sub(r"\D", "", d["pid"]) or "0")
+            bucket = str(num // 1000 * 1000)
+            dest = os.path.join(out, d["type"], bucket)
             os.makedirs(dest, exist_ok=True)
             with open(os.path.join(dest, d["pid"] + ".md"), "w", encoding="utf-8") as g:
                 g.write(convert_record(d))
