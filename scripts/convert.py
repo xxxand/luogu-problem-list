@@ -8,19 +8,69 @@ import os
 import re
 import sys
 
-VERSION = "1"
+VERSION = "2"
 
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 DIRECTIVE_OPEN = re.compile(
-    r"^\s*:::([A-Za-z][\w-]*)(?:\[(.*?)\])?(?:\{.*?\})?\s*$"
+    r"^\s*:{3,}([A-Za-z][\w-]*)(?:\[(.*?)\])?(?:\{.*?\})?\s*$"
 )
-DIRECTIVE_CLOSE = re.compile(r"^\s*:::\s*$")
+DIRECTIVE_CLOSE = re.compile(r"^\s*:{3,}\s*$")
 DIRECTIVE2 = re.compile(r"^\s*::([a-z][\w-]*)(?:\{.*?\}|\[.*?\])\s*$")
+SEP_CELL = re.compile(r"^:?-{1,}:?$")
 
 
 def fence_for(text):
     runs = [len(m) for m in re.findall(r"`+", text)]
     return "`" * max(3, (max(runs) + 1) if runs else 3)
+
+
+def split_row(line):
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        s = s[:-1]
+    return [c.strip() for c in s.split("|")]
+
+
+def is_sep_line(line):
+    cells = split_row(line)
+    return len(cells) >= 2 and all(
+        c == "" or SEP_CELL.match(c.replace(" ", "")) for c in cells
+    )
+
+
+def is_table_start(lines, i):
+    if lines[i].lstrip().startswith("|"):
+        return True
+    return (
+        "|" in lines[i]
+        and i + 1 < len(lines)
+        and is_sep_line(lines[i + 1])
+    )
+
+
+def table_block(lines, start):
+    end = start
+    while end < len(lines) and lines[end].strip() and "|" in lines[end]:
+        end += 1
+
+    rows = [split_row(l) for l in lines[start:end]]
+    width = max(len(r) for r in rows)
+    rows = [r + [""] * (width - len(r)) for r in rows]
+
+    first_body = 1
+    if len(rows) > 1 and is_sep_line(lines[start + 1]):
+        first_body = 2
+
+    prev = list(rows[0])
+    for row in rows[first_body:]:
+        for k, cell in enumerate(row):
+            if cell == "^" and k < len(prev):
+                row[k] = prev[k]
+        prev = list(row)
+
+    return end, ["| " + " | ".join(r) + " |" for r in rows]
 
 
 def fix(text):
@@ -48,29 +98,19 @@ def fix(text):
             i += 1
             continue
 
-        # ::cute-table{tuack} 里的 ^ 表示合并到上一行
+        # 洛谷表格：::cute-table{tuack} 或普通表格，^ 表示合并到上一行
         if line.strip().startswith("::cute-table"):
             i += 1
             while i < len(lines) and lines[i].strip() == "":
                 i += 1
-            start = i
-            while i < len(lines) and lines[i].startswith("|"):
-                i += 1
-            rows = [
-                [c.strip() for c in r.strip().strip("|").split("|")]
-                for r in lines[start:i]
-            ]
-            if len(rows) >= 2:
-                header, sep, body = rows[0], rows[1], rows[2:]
-                prev = list(header)
-                for row in body:
-                    for k, cell in enumerate(row):
-                        if cell == "^":
-                            row[k] = prev[k]
-                    prev = list(row)
-                out.append("| " + " | ".join(header) + " |")
-                out.append("| " + " | ".join(sep) + " |")
-                out.extend("| " + " | ".join(r) + " |" for r in body)
+            if i < len(lines) and lines[i].lstrip().startswith("|"):
+                i, table = table_block(lines, i)
+                out.extend(table)
+            continue
+
+        if is_table_start(lines, i):
+            i, table = table_block(lines, i)
+            out.extend(table)
             continue
 
         mo = DIRECTIVE_OPEN.match(line)
