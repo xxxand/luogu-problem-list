@@ -8,16 +8,29 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 
-VERSION = "5"
+VERSION = "7"
 
-FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+LUOGU = "https://www.luogu.com.cn"
+BOJ_IMAGES = "https://storage.googleapis.com/gcs-boj-onlinejudgeimages-production"
+LUOGU_PATHS = (
+    "/problem/", "/user/", "/discuss/", "/paste/", "/contest/", "/ticket/", "/upload/",
+)
+LINK = re.compile(
+    r"(?<!`)(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)"
+    r"|(?P<start>\]\([ \t]*<?)(?P<path>/(?!/)[^\s)>]*)"
+)
+FENCE = re.compile(r"^([ \t]*)(`{3,}|~{3,})(.*)$")
+QUOTE = re.compile(r"^ {0,3}>[ \t]?(.*)$")
 DIRECTIVE = re.compile(
     r"^\s*(:{3,})([A-Za-z][\w-]*)(?:\[(.*?)\])?(?:\{([^}]*)\})?\s*$"
 )
 DIRECTIVE_CLOSE = re.compile(r"^\s*:{3,}\s*$")
 DIRECTIVE2 = re.compile(r"^\s*::([a-z][\w-]*)(?:\{.*?\}|\[.*?\])\s*$")
 SEP_CELL = re.compile(r"^:?-{1,}:?$")
+TABLE_PIPE = re.compile(r"(?<!\\)(?:\\\\)*(\|)")
+PATH_COMPONENT = re.compile(r"[A-Za-z0-9_-]+")
 ALERTS = {
     "info": "NOTE",
     "success": "TIP",
@@ -27,14 +40,22 @@ ALERTS = {
 
 
 def fence_match(line):
-    """只有整行开头的 ``` 才算围栏；```code``` 这种同行闭合是行内代码。"""
-    m = FENCE.match(line)
+    m = FENCE.match(line.removesuffix("\r"))
     if not m:
         return None
-    marker = m.group(1)
-    if marker[0] == "`" and "`" in line[m.end(1):]:
+    if m[2][0] == "`" and "`" in m[3]:
         return None
-    return marker
+    return m
+
+
+def closes_fence(line, opening):
+    m = FENCE.match(line.removesuffix("\r"))
+    return (
+        m is not None
+        and m[2].startswith(opening[2])
+        and not m[3].strip(" \t")
+        and len(m[1].expandtabs(4)) <= max(3, len(opening[1].expandtabs(4)))
+    )
 
 
 def fence_for(text):
@@ -44,11 +65,18 @@ def fence_for(text):
 
 def split_row(line):
     s = line.strip()
+    cells = []
+    start = 0
+    for match in TABLE_PIPE.finditer(s):
+        end = match.start(1)
+        cells.append(s[start:end].strip())
+        start = end + 1
+    cells.append(s[start:].strip())
     if s.startswith("|"):
-        s = s[1:]
-    if s.endswith("|"):
-        s = s[:-1]
-    return [c.strip() for c in s.split("|")]
+        cells.pop(0)
+    if start == len(s) and len(cells) > 1:
+        cells.pop()
+    return cells
 
 
 def is_sep_line(line):
@@ -90,6 +118,7 @@ def normalize_table(lines, start, end):
 
     first_body = 1
     if len(rows) > 1 and is_sep_line(lines[start + 1]):
+        rows[1] = [cell.replace(" ", "") or "---" for cell in rows[1]]
         first_body = 2
 
     prev = list(rows[0])
@@ -108,8 +137,7 @@ def find_close(lines, start):
     for j in range(start, len(lines)):
         line = lines[j]
         if fence:
-            marker = fence_match(line)
-            if marker and marker[0] == fence[0] and len(marker) >= len(fence):
+            if closes_fence(line, fence):
                 fence = None
             continue
         marker = fence_match(line)
@@ -127,6 +155,20 @@ def find_close(lines, start):
 
 def quote_lines(lines):
     return ["> " + line if line else ">" for line in lines]
+
+
+def absolutize_links(line):
+    def replace(m):
+        path = m["path"]
+        if path is None:
+            return m[0]
+        if path.startswith("/upload/images2/"):
+            return m["start"] + BOJ_IMAGES + path
+        if path == "/" or path.startswith(LUOGU_PATHS):
+            return m["start"] + LUOGU + path
+        return m[0]
+
+    return LINK.sub(replace, line)
 
 
 def render_directive(name, title, attr, inner, nested=False):
@@ -155,8 +197,6 @@ def render_directive(name, title, attr, inner, nested=False):
         return out + quote_lines(body)
 
     if name in ("align", "aligned"):
-        if nested:
-            return body
         align = attr or "center"
         if align == "centered":
             align = "center"
@@ -172,15 +212,19 @@ def fix(text, nested=False):
     out = []
     i = 0
     fence = None
+    last_content = len(text.rstrip().split("\n")) - 1
 
     while i < len(lines):
         line = lines[i]
 
         if fence:
-            out.append(line)
-            marker = fence_match(line)
-            if marker and marker[0] == fence[0] and len(marker) >= len(fence):
+            # 题面末尾缩进过深的结束围栏需要对齐，避免吞掉后续章节。
+            if closes_fence(line, fence):
                 fence = None
+            elif i == last_content and closes_fence(line.lstrip(" \t"), fence):
+                line = fence[1] + line.lstrip(" \t")
+                fence = None
+            out.append(line)
             i += 1
             continue
 
@@ -191,26 +235,35 @@ def fix(text, nested=False):
             i += 1
             continue
 
+        quote = QUOTE.match(line)
+        if quote:
+            start = i
+            quoted = []
+            while quote:
+                quoted.append(quote[1])
+                i += 1
+                quote = QUOTE.match(lines[i]) if i < len(lines) else None
+            original = "\n".join(quoted)
+            converted = fix(original, nested=True)
+            if converted == original:
+                out.extend(lines[start:i])
+            else:
+                out.extend(quote_lines(converted.split("\n")))
+            continue
+
         # 洛谷表格：::cute-table{tuack}；只有出现 ^ 合并标记时才重写
         if line.strip().startswith("::cute-table"):
             i += 1
             while i < len(lines) and lines[i].strip() == "":
                 i += 1
-            if i < len(lines) and is_table_start(lines, i):
-                end = table_block(lines, i)
-                if has_merge_marker(lines, i, end):
-                    out.extend(normalize_table(lines, i, end))
-                else:
-                    out.extend(lines[i:end])
-                i = end
             continue
 
         if is_table_start(lines, i):
             end = table_block(lines, i)
+            rows = lines[i:end]
             if has_merge_marker(lines, i, end):
-                out.extend(normalize_table(lines, i, end))
-            else:
-                out.extend(lines[i:end])
+                rows = normalize_table(lines, i, end)
+            out.extend(absolutize_links(row) for row in rows)
             i = end
             continue
 
@@ -246,11 +299,11 @@ def fix(text, nested=False):
             i += 1
             continue
 
-        out.append(re.sub(r"::anti-ai\[[^\]]*\]", "", line))
+        out.append(absolutize_links(re.sub(r"::anti-ai\[[^\]]*\]", "", line)))
         i += 1
 
     if fence is not None:
-        out.append(fence)
+        out.append(fence[1] + fence[2])
 
     return "\n".join(out)
 
@@ -268,8 +321,10 @@ def convert_record(d):
     sec("输入格式", d.get("inputFormat"))
     sec("输出格式", d.get("outputFormat"))
 
-    parts += ["## 输入输出样例", ""]
-    for i, (inp, oup) in enumerate(d.get("samples") or [], 1):
+    samples = d.get("samples") or []
+    if samples:
+        parts += ["## 输入输出样例", ""]
+    for i, (inp, oup) in enumerate(samples, 1):
         f = fence_for(inp + oup)
         parts += [
             "### 样例 %d" % i,
@@ -296,6 +351,29 @@ def sha256(path):
     return h.hexdigest()
 
 
+def write_snapshot(src, out, digest):
+    count = 0
+    with gzip.open(src, "rt", encoding="utf-8") as f:
+        for line in f:
+            d = json.loads(line)
+            pid, problem_type = d["pid"], d["type"]
+            if not PATH_COMPONENT.fullmatch(pid) or not PATH_COMPONENT.fullmatch(problem_type):
+                raise ValueError("invalid problem ID or type on line %d" % (count + 1))
+            num = int(re.sub(r"\D", "", pid) or "0")
+            bucket = str(num // 1000 * 1000)
+            dest = os.path.join(out, problem_type, bucket)
+            os.makedirs(dest, exist_ok=True)
+            with open(os.path.join(dest, pid + ".md"), "x", encoding="utf-8") as g:
+                g.write(convert_record(d))
+            count += 1
+
+    if not count:
+        raise ValueError("source contains no problems")
+    with open(os.path.join(out, ".source.sha256"), "w", encoding="utf-8") as f:
+        f.write(digest + "\n")
+    return count
+
+
 def main():
     if len(sys.argv) != 3:
         print("usage: convert.py latest.ndjson.gz output_dir", file=sys.stderr)
@@ -311,24 +389,27 @@ def main():
                 print("source unchanged, skip")
                 return 0
 
-    if os.path.isdir(out):
-        shutil.rmtree(out)
-
-    count = 0
-    with gzip.open(src, "rt", encoding="utf-8") as f:
-        for line in f:
-            d = json.loads(line)
-            num = int(re.sub(r"\D", "", d["pid"]) or "0")
-            bucket = str(num // 1000 * 1000)
-            dest = os.path.join(out, d["type"], bucket)
-            os.makedirs(dest, exist_ok=True)
-            with open(os.path.join(dest, d["pid"] + ".md"), "w", encoding="utf-8") as g:
-                g.write(convert_record(d))
-            count += 1
-
-    os.makedirs(out, exist_ok=True)
-    with open(stamp, "w", encoding="utf-8") as f:
-        f.write(digest + "\n")
+    out = os.path.abspath(out)
+    parent = os.path.dirname(out)
+    os.makedirs(parent, exist_ok=True)
+    staging = tempfile.mkdtemp(prefix=".luogu-", dir=parent)
+    snapshot = os.path.join(staging, "snapshot")
+    previous = os.path.join(staging, "previous")
+    published = False
+    try:
+        count = write_snapshot(src, snapshot, digest)
+        if os.path.isdir(out):
+            os.rename(out, previous)
+        try:
+            os.rename(snapshot, out)
+            published = True
+        except BaseException:
+            if os.path.isdir(previous):
+                os.rename(previous, out)
+            raise
+    finally:
+        if published or not os.path.isdir(previous):
+            shutil.rmtree(staging)
 
     print("converted %d problems -> %s" % (count, out))
     return 0
