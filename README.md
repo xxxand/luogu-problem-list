@@ -8,12 +8,14 @@
 
 ## 展示
 
-| 文件 | 题目 | 覆盖格式 |
+下面直接链接到题库里的源文件，GitHub 会按 Markdown 正常渲染。
+
+| 题目 | 文件 | 覆盖格式 |
 |---|---|---|
-| [SHOWCASE-P18118.md](SHOWCASE-P18118.md) | P18118 | 基础题面、样例 |
-| [SHOWCASE-P13732.md](SHOWCASE-P13732.md) | P13732 | NOTE + WARNING、表格、图片、LaTeX |
-| [SHOWCASE-P13731.md](SHOWCASE-P13731.md) | P13731 | 3 × TIP + 3 × NOTE、表格、代码 |
-| [SHOWCASE-P3026.md](SHOWCASE-P3026.md) | P3026 | CAUTION |
+| P18118 | [data/P/18000/P18118.md](data/P/18000/P18118.md) | 基础题面、样例 |
+| P13732 | [data/P/13000/P13732.md](data/P/13000/P13732.md) | NOTE + WARNING、表格、图片、LaTeX |
+| P13731 | [data/P/13000/P13731.md](data/P/13000/P13731.md) | 3 × TIP + 3 × NOTE、表格、代码 |
+| P3026 | [data/P/3000/P3026.md](data/P/3000/P3026.md) | CAUTION |
 
 ## 目录结构
 
