@@ -3,7 +3,8 @@
 每天从洛谷开放平台同步公开题库，转换成每题一个 Markdown 文件，便于本地阅读和全文搜索。
 
 - 数据源：<https://cdn.luogu.com.cn/problemset-open/latest.ndjson.gz>
-- 单题示例：[P18118.md](P18118.md)
+- 简单示例：[P18118.md](P18118.md)
+- 格式展示：[SHOWCASE.md](SHOWCASE.md)（P13732：提示块、表格、图片、代码块、LaTeX）
 - 转换脚本：[scripts/convert.py](scripts/convert.py)
 - 定时任务：[.github/workflows/sync.yml](.github/workflows/sync.yml)，每天 UTC 03:17，也支持手动触发
 
@@ -22,6 +23,7 @@ data/B/3000/B3785.md
 - 解码 NDJSON 中的 `\uXXXX` 转义
 - 拆分为题目背景、题目描述、输入格式、输出格式、样例、说明/提示
 - 样例放进 `plaintext` 代码块，自动选择足够长的 fence
+- 源码中未闭合的代码围栏会在段落末尾自动补齐
 - 已经是 GFM 的表格保持原样，只有出现 `^` 合并单元格的洛谷表格才重写
 - `::cute-table{tuack}` 指令行删除，表格按需转换
 - `::anti-ai[...]` 整行删除

@@ -9,7 +9,7 @@ import re
 import shutil
 import sys
 
-VERSION = "4"
+VERSION = "5"
 
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 DIRECTIVE = re.compile(
@@ -24,6 +24,17 @@ ALERTS = {
     "warning": "WARNING",
     "error": "CAUTION",
 }
+
+
+def fence_match(line):
+    """只有整行开头的 ``` 才算围栏；```code``` 这种同行闭合是行内代码。"""
+    m = FENCE.match(line)
+    if not m:
+        return None
+    marker = m.group(1)
+    if marker[0] == "`" and "`" in line[m.end(1):]:
+        return None
+    return marker
 
 
 def fence_for(text):
@@ -97,13 +108,13 @@ def find_close(lines, start):
     for j in range(start, len(lines)):
         line = lines[j]
         if fence:
-            m = FENCE.match(line)
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+            marker = fence_match(line)
+            if marker and marker[0] == fence[0] and len(marker) >= len(fence):
                 fence = None
             continue
-        m = FENCE.match(line)
-        if m:
-            fence = m.group(1)
+        marker = fence_match(line)
+        if marker:
+            fence = marker
             continue
         if DIRECTIVE.match(line):
             depth += 1
@@ -167,15 +178,15 @@ def fix(text, nested=False):
 
         if fence:
             out.append(line)
-            m = FENCE.match(line)
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+            marker = fence_match(line)
+            if marker and marker[0] == fence[0] and len(marker) >= len(fence):
                 fence = None
             i += 1
             continue
 
-        m = FENCE.match(line)
-        if m:
-            fence = m.group(1)
+        marker = fence_match(line)
+        if marker:
+            fence = marker
             out.append(line)
             i += 1
             continue
@@ -237,6 +248,9 @@ def fix(text, nested=False):
 
         out.append(re.sub(r"::anti-ai\[[^\]]*\]", "", line))
         i += 1
+
+    if fence is not None:
+        out.append(fence)
 
     return "\n".join(out)
 
