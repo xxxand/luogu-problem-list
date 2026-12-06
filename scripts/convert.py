@@ -9,15 +9,21 @@ import re
 import shutil
 import sys
 
-VERSION = "3"
+VERSION = "4"
 
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
-DIRECTIVE_OPEN = re.compile(
-    r"^\s*:{3,}([A-Za-z][\w-]*)(?:\[(.*?)\])?(?:\{.*?\})?\s*$"
+DIRECTIVE = re.compile(
+    r"^\s*(:{3,})([A-Za-z][\w-]*)(?:\[(.*?)\])?(?:\{([^}]*)\})?\s*$"
 )
 DIRECTIVE_CLOSE = re.compile(r"^\s*:{3,}\s*$")
 DIRECTIVE2 = re.compile(r"^\s*::([a-z][\w-]*)(?:\{.*?\}|\[.*?\])\s*$")
 SEP_CELL = re.compile(r"^:?-{1,}:?$")
+ALERTS = {
+    "info": "NOTE",
+    "success": "TIP",
+    "warning": "WARNING",
+    "error": "CAUTION",
+}
 
 
 def fence_for(text):
@@ -85,7 +91,71 @@ def normalize_table(lines, start, end):
     return ["| " + " | ".join(r) + " |" for r in rows]
 
 
-def fix(text):
+def find_close(lines, start):
+    depth = 0
+    fence = None
+    for j in range(start, len(lines)):
+        line = lines[j]
+        if fence:
+            m = FENCE.match(line)
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+                fence = None
+            continue
+        m = FENCE.match(line)
+        if m:
+            fence = m.group(1)
+            continue
+        if DIRECTIVE.match(line):
+            depth += 1
+        elif DIRECTIVE_CLOSE.match(line):
+            depth -= 1
+            if depth == 0:
+                return j
+    return None
+
+
+def quote_lines(lines):
+    return ["> " + line if line else ">" for line in lines]
+
+
+def render_directive(name, title, attr, inner, nested=False):
+    body = inner.strip("\n").split("\n") if inner.strip() else []
+
+    if name in ALERTS:
+        if nested:
+            out = []
+            if title:
+                out += ["**%s**" % title, ""]
+            return out + body
+        out = ["> [!%s]" % ALERTS[name]]
+        if title:
+            out += ["> **%s**" % title, ">"]
+        return out + quote_lines(body)
+
+    if name == "epigraph":
+        if nested:
+            out = []
+            if title:
+                out += ["**%s**" % title, ""]
+            return out + body
+        out = []
+        if title:
+            out += ["> **%s**" % title, ">"]
+        return out + quote_lines(body)
+
+    if name in ("align", "aligned"):
+        if nested:
+            return body
+        align = attr or "center"
+        if align == "centered":
+            align = "center"
+        return ['<div align="%s">' % align, ""] + body + ["", "</div>"]
+
+    # :::table{cute} 等：去掉外壳，保留内容
+    return body
+
+
+def fix(text, nested=False):
     """处理洛谷自定义 Markdown，尽量转成 GitHub 可渲染的写法。"""
     lines = text.split("\n")
     out = []
@@ -137,12 +207,24 @@ def fix(text):
             i += 1
             continue
 
-        mo = DIRECTIVE_OPEN.match(line)
+        mo = DIRECTIVE.match(line)
         if mo:
-            title = mo.group(2)
-            if title:
-                out.append("**" + title + "**")
-            i += 1
+            close = find_close(lines, i)
+            if close is None:
+                close = len(lines)
+            inner = "\n".join(lines[i + 1:close])
+            name = mo.group(2)
+            child_nested = nested or name in ALERTS or name == "epigraph"
+            out.extend(
+                render_directive(
+                    name,
+                    mo.group(3),
+                    mo.group(4),
+                    fix(inner, child_nested),
+                    nested,
+                )
+            )
+            i = close + 1 if close < len(lines) else close
             continue
 
         if DIRECTIVE_CLOSE.match(line):

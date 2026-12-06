@@ -25,7 +25,9 @@ data/B/3000/B3785.md
 - 已经是 GFM 的表格保持原样，只有出现 `^` 合并单元格的洛谷表格才重写
 - `::cute-table{tuack}` 指令行删除，表格按需转换
 - `::anti-ai[...]` 整行删除
-- `:::info[...]`、`:::align{...}` 等洛谷自定义语法做基础清理
+- `:::info` / `:::success` / `:::warning` / `:::error` 转成 GitHub 提示块（NOTE / TIP / WARNING / CAUTION）
+- `:::epigraph` 转成引用块，`:::align{...}` 转成 `<div align="...">`
+- `{open}` / `{close}` 的折叠状态不保留
 - 保留原始 Markdown 与 LaTeX，GitHub 可直接渲染
 
 ## 说明
