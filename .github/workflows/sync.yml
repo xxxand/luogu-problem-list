@@ -42,5 +42,5 @@ jobs:
             echo "no changes"
             exit 0
           fi
-          git commit -m "chore: sync luogu problemset $(TZ=Asia/Shanghai date +%F)"
+          git commit -m "chore: sync luogu problemset $(TZ=Asia/Shanghai date '+%F %R')"
           git push
