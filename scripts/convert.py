@@ -408,10 +408,34 @@ def strip_embedded_samples(text, samples):
     return text
 
 
+def front_matter(d):
+    tags = d.get("tags") or []
+    lines = ["---", "pid: " + d["pid"], "difficulty: %d" % d["difficulty"]]
+    if tags:
+        lines.append("tags:")
+        lines.extend("  - " + json.dumps(tag, ensure_ascii=False) for tag in tags)
+    else:
+        lines.append("tags: []")
+    lines.append("---")
+    return lines
+
+
+def limit_line(d):
+    limits = d.get("limits") or {}
+    times = limits.get("time") or []
+    memory = limits.get("memory") or []
+    if not times or not memory:
+        return None
+    return "**时空限制**：%dms / %.2fMB" % (max(times), max(memory) / 1024)
+
+
 def convert_record(d, save_image=None):
     chinese = (d.get("translations") or {}).get("zh-CN") or {}
     statement = chinese if (chinese.get("description") or "").strip() else d
-    parts = ["# %s %s" % (d["pid"], statement.get("title") or d["title"]), ""]
+    parts = front_matter(d) + ["", "# %s %s" % (d["pid"], statement.get("title") or d["title"]), ""]
+    limit = limit_line(d)
+    if limit:
+        parts += [limit, ""]
     samples = d.get("samples") or []
 
     def sec(name, key):
